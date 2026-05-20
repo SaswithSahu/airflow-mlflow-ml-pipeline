@@ -1,0 +1,44 @@
+version: "3.8"
+
+services:
+  mlflow:
+    image: python:3.10-slim
+    container_name: mlflow-server
+    command: >
+      bash -c "pip install mlflow &&
+      mlflow server
+      --host 0.0.0.0
+      --port 5000
+      --backend-store-uri sqlite:///mlflow/mlflow.db
+      --default-artifact-root /mlflow/artifacts"
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./mlflow_data:/mlflow
+    networks:
+      - mlops-network
+
+  ml-pipeline:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: ml-pipeline:latest
+    volumes:
+      - ./data:/app/data
+      - ./artifacts:/app/artifacts
+      - ./logs:/app/logs
+      - mlflow_runs:/app/mlruns
+    environment:
+      - MLFLOW_TRACKING_URI=http://mlflow:5000
+    networks:
+      - mlops-network
+    depends_on:
+      - mlflow
+
+networks:
+  mlops-network:
+    name: mlops-network
+    driver: bridge
+
+volumes:
+  mlflow_runs:

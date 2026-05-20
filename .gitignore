@@ -10,3 +10,6 @@ __pycache__/
 *.json
 logs/
 models/
+mlflow.db
+mlruns/
+mlflow_data/

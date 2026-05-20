@@ -1,0 +1,13 @@
+__pycache__
+*.pyc
+.git
+.dvc/cache
+.dvc/tmp
+.env
+mlruns/
+mlflow.db
+mlflow_data/
+artifacts/
+logs/
+*.egg-info
+.venv

@@ -7,3 +7,6 @@ mlflow
 python-dotenv
 pyyaml
 tqdm
+gdown
+dvc
+optuna
