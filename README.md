@@ -6,8 +6,8 @@ End-to-end machine learning pipeline that predicts depression in adolescents (ag
 
 ## Architecture
 
-```
-Airflow DAG (separate repo)
+```text
+Airflow DAG
   |
   |── DockerOperator ──► [ Preprocess ]
   |── DockerOperator ──► [ Feature Engineering ]
@@ -17,20 +17,20 @@ Airflow DAG (separate repo)
   └── All tasks run on shared Docker network (mlops-network)
 ```
 
-```
-┌─────────────────────┐     ┌──────────────────────┐     ┌──────────────────────┐     ┌─────────────────┐
-│  1. Preprocess       │────►│  2. Feature Engineer  │────►│  3. Train (Optuna)   │────►│  4. Evaluate    │
-│  Download + Clean    │     │  Encode + Split       │     │  4 Models × 20 Trials│     │  Metrics + Logs │
-└─────────────────────┘     └──────────────────────┘     └──────────────────────┘     └─────────────────┘
-        │                            │                            │                           │
-    data/raw/                data/feature_engineered/       MLflow Registry            artifacts/
+```text
+┌──────────────────────┐     ┌──────────────────────┐     ┌──────────────────────┐     ┌─────────────────┐
+│  1. Preprocess        │────►│  2. Feature Engineer  │────►│  3. Train (Optuna)   │────►│  4. Evaluate    │
+│  Download + Clean     │     │  Encode + Split       │     │  4 Models x 20 Trial │     │  Metrics + Logs │
+└──────────────────────┘     └──────────────────────┘     └──────────────────────┘     └─────────────────┘
+        │                             │                             │                           │
+    data/raw/                 data/feature_engineered/        MLflow Registry            artifacts/
 ```
 
 ---
 
 ## Project Structure
 
-```
+```text
 airflow-mlops/
 ├── app/
 │   ├── config/
@@ -43,6 +43,8 @@ airflow-mlops/
 │   └── model/
 │       ├── train.py                 # Optuna HPO + MLflow registry
 │       └── evaluate.py              # Metrics + artifact generation
+├── dags/
+│   └── ml_pipeline_dag.py           # Airflow DAG — copy into your Airflow dags/ folder
 ├── data/
 │   ├── raw/                         # Raw CSV (DVC-tracked)
 │   ├── preprocessed/                # Cleaned CSV (DVC-tracked)
@@ -50,7 +52,7 @@ airflow-mlops/
 ├── artifacts/                       # Classification report, confusion matrix
 ├── logs/                            # Per-module log files
 ├── Dockerfile                       # Pipeline container image
-├── docker-compose.yml               # MLflow service + pipeline
+├── docker-compose.yml               # MLflow service + shared Docker network
 ├── requirements.txt                 # Python dependencies
 ├── .env                             # Environment variables
 ├── .dockerignore                    # Docker build exclusions
@@ -61,13 +63,13 @@ airflow-mlops/
 
 ## Tech Stack
 
-| Tool | Role |
-|------|------|
-| **Airflow** | DAG-based workflow orchestration (DockerOperator per stage) |
-| **MLflow** | Experiment tracking, model registry, artifact storage |
-| **DVC** | Data version control for raw and preprocessed datasets |
-| **Optuna** | Hyperparameter optimization (20 trials across 4 model types) |
-| **Docker** | Containerized pipeline stages + MLflow server |
+| Tool             | Role                                                            |
+| ---------------- | --------------------------------------------------------------- |
+| **Airflow**      | DAG-based workflow orchestration (DockerOperator per stage)     |
+| **MLflow**       | Experiment tracking, model registry, artifact storage           |
+| **DVC**          | Data version control for raw and preprocessed datasets          |
+| **Optuna**       | Hyperparameter optimization (20 trials across 4 model types)    |
+| **Docker**       | Containerized pipeline stages + MLflow server                   |
 | **scikit-learn** | ML models (DecisionTree, RandomForest, LogisticRegression, SVM) |
 
 ---
@@ -75,11 +77,13 @@ airflow-mlops/
 ## Pipeline Stages
 
 ### 1. Preprocessing
+
 - Downloads dataset from Google Drive via `gdown`
 - Removes missing values and duplicate rows
 - Output: `data/preprocessed/dataset_preprocessed.csv`
 
 ### 2. Feature Engineering
+
 - **Stratified** train/test split (80/20) to preserve class distribution
 - One-Hot Encoding: `gender`, `platform_usage`
 - Ordinal Encoding: `social_interaction_level` (low/medium/high)
@@ -87,6 +91,7 @@ airflow-mlops/
 - Output: `data/feature_engineered/` (train/test features + labels)
 
 ### 3. Model Training
+
 - Optuna searches across 4 model families with `class_weight="balanced"`:
   - Decision Tree (`max_depth`, `min_samples_split`)
   - Random Forest (`n_estimators`, `max_depth`)
@@ -97,6 +102,7 @@ airflow-mlops/
 - Each trial logged as a nested MLflow run
 
 ### 4. Evaluation
+
 - Loads best model from MLflow Model Registry
 - Generates: accuracy, precision, recall, F1-score, ROC-AUC
 - Saves confusion matrix plot and classification report
@@ -107,11 +113,12 @@ airflow-mlops/
 ## Setup
 
 ### Prerequisites
-- Docker & Docker Compose
-- Python 3.10+ (for local development)
-- Airflow with Docker provider (in separate DAG repo)
 
-### 1. Clone and build
+- Docker and Docker Compose
+- Apache Airflow with `apache-airflow-providers-docker` installed
+- The `ml-pipeline:latest` Docker image built from this repo
+
+### Step 1 — Clone and build the Docker image
 
 ```bash
 git clone <repo-url>
@@ -119,7 +126,7 @@ cd airflow-mlops
 docker compose build
 ```
 
-### 2. Start MLflow server
+### Step 2 — Start the MLflow server
 
 ```bash
 docker compose up mlflow -d
@@ -127,25 +134,39 @@ docker compose up mlflow -d
 
 MLflow UI available at: `http://localhost:5000`
 
-### 3. Run the pipeline locally (without Airflow)
+> This also creates the shared `mlops-network` that Airflow DockerOperator tasks will join.
+
+### Step 3 — Add the DAG to Airflow
+
+Copy the DAG file into your Airflow `dags/` folder:
 
 ```bash
-# Run each stage sequentially
-docker compose run ml-pipeline python -m app.data.preprocessing
-docker compose run ml-pipeline python -m app.data.feature_engineering
-docker compose run ml-pipeline python -m app.model.train
-docker compose run ml-pipeline python -m app.model.evaluate
+cp dags/ml_pipeline_dag.py /path/to/your/airflow/dags/
 ```
 
-### 4. Run via Airflow
+Then open `ml_pipeline_dag.py` and update the mount source paths to match your local machine:
 
-The Airflow DAG (in a separate repository) uses `DockerOperator` to run each stage as a container on the shared `mlops-network`. Ensure the network is created first:
-
-```bash
-docker compose up mlflow -d   # creates mlops-network
+```python
+# Replace this in all 4 tasks:
+Mount(source="/absolute/path/to/airflow-mlops/data",      target="/app/data",      type="bind"),
+Mount(source="/absolute/path/to/airflow-mlops/artifacts", target="/app/artifacts", type="bind"),
+Mount(source="/absolute/path/to/airflow-mlops/logs",      target="/app/logs",      type="bind"),
 ```
 
-Then trigger the `ml_pipeline_docker` DAG from the Airflow UI.
+### Step 4 — Trigger the pipeline from Airflow UI
+
+1. Open Airflow UI at `http://localhost:8080`
+2. Find the DAG named **`ml_pipeline_docker`**
+3. Toggle it **On**
+4. Click **Trigger DAG**
+
+The pipeline will execute the 4 stages in order:
+
+```text
+preprocess_data → feature_engineering → train_model → evaluate_model
+```
+
+Each stage runs as an isolated Docker container on the shared `mlops-network` and communicates with MLflow at `http://mlflow:5000`.
 
 ---
 
@@ -153,10 +174,10 @@ Then trigger the `ml_pipeline_docker` DAG from the Airflow UI.
 
 Environment variables (`.env`):
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `MLFLOW_TRACKING_URI` | `http://mlflow:5000` | MLflow server endpoint |
-| `MLFLOW_EXPERIMENT_NAME` | `mlops_experiment` | MLflow experiment name |
+| Variable                  | Default                  | Description                   |
+| ------------------------- | ------------------------ | ----------------------------- |
+| `MLFLOW_TRACKING_URI`     | `http://mlflow:5000`     | MLflow server endpoint        |
+| `MLFLOW_EXPERIMENT_NAME`  | `mlops_experiment`       | MLflow experiment name        |
 
 ---
 
